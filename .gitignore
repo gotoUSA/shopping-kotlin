@@ -1,0 +1,81 @@
+### Gradle, build output ###
+HELP.md
+.gradle
+build/
+!gradle/wrapper/gradle-wrapper.jar
+!**/src/main/**/build/
+!**/src/test/**/build/
+.kotlin
+out/
+!**/src/main/**/out/
+!**/src/test/**/out/
+bin/
+!**/src/main/**/bin/
+!**/src/test/**/bin/
+
+### Secrets, local settings ###
+.env
+.env.*
+*.env
+application-local.properties
+application-local.yml
+application-local.yaml
+application-secret*.properties
+application-secret*.yml
+**/src/main/resources/application-*.properties
+!**/src/main/resources/application-test.properties
+.testcontainers.properties
+*.pem
+*.key
+*.p12
+*.jks
+*.keystore
+credentials.json
+
+### Database dumps with data (the schema-only dump in src/test/resources/db is tracked) ###
+*.dump
+*.backup
+*.sql.gz
+dumps/
+
+### Logs, JVM crash and heap dumps ###
+*.log
+logs/
+hs_err_pid*.log
+replay_pid*.log
+*.hprof
+
+### AI assistant working files ###
+.claude/
+CLAUDE.md
+CLAUDE.local.md
+
+### IntelliJ IDEA ###
+.idea
+*.iws
+*.iml
+*.ipr
+
+### Eclipse / STS ###
+.apt_generated
+.classpath
+.factorypath
+.project
+.settings
+.springBeans
+.sts4-cache
+
+### NetBeans ###
+/nbproject/private/
+/nbbuild/
+/dist/
+/nbdist/
+/.nb-gradle/
+
+### VS Code ###
+.vscode/
+
+### OS ###
+.DS_Store
+Thumbs.db
+desktop.ini
