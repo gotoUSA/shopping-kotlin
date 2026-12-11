@@ -1,6 +1,8 @@
 package io.github.gotousa.shop.order.api
 
 import org.junit.jupiter.api.Test
+import org.springframework.beans.factory.annotation.Autowired
+import javax.sql.DataSource
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.CyclicBarrier
 import java.util.concurrent.TimeUnit
@@ -10,6 +12,9 @@ import kotlin.test.assertTrue
 
 /** `POST /api/orders/`: the checks before the order, the 202 answer, and resent or simultaneous requests. */
 class OrderApiCreateTest : ApiTestSupport() {
+
+	@Autowired
+	private lateinit var dataSource: DataSource
 
 	private fun fillCartOfUser1() {
 		data.cart(1, userId = 1)
@@ -57,38 +62,64 @@ class OrderApiCreateTest : ApiTestSupport() {
 		assertEquals(1, orderCount())
 	}
 
+	/** Both responses point to the one order: the first is 202, the second answers with it as 200. */
+	private fun assertOneOrderBothAnswered(responses: List<Response>, context: String) {
+		assertEquals(1, orderCount(), "$context: $responses")
+		assertEquals(listOf(200, 202), responses.map { it.status }.sorted(), "$context: $responses")
+		val accepted = responses.single { it.status == 202 }.body!!
+		val repeated = responses.single { it.status == 200 }.body!!
+		assertEquals(accepted["order_id"].asLong(), repeated["order_id"].asLong(), context)
+		assertTrue(repeated["idempotent"].asBoolean(), context)
+	}
+
+	private fun postTwiceAtOnce(): List<Response> {
+		val barrier = CyclicBarrier(2)
+		return List(2) {
+			CompletableFuture.supplyAsync {
+				barrier.await(10, TimeUnit.SECONDS)
+				post("/api/orders/", SHIPPING)
+			}
+		}.map { it.get(30, TimeUnit.SECONDS) }
+	}
+
 	@Test
-	fun `two requests for the same cart at the same moment create one order`() {
-		val outcomes = mutableListOf<String>()
+	fun `two requests for the same cart at the same moment create one order and both get it`() {
 		repeat(5) { round ->
 			awaitProcessed()
 			data.truncate()
 			resetData()
 			fillCartOfUser1()
 
-			val barrier = CyclicBarrier(2)
-			val responses = List(2) {
-				CompletableFuture.supplyAsync {
-					barrier.await(10, TimeUnit.SECONDS)
-					post("/api/orders/", SHIPPING)
-				}
-			}.map { it.get(30, TimeUnit.SECONDS) }
-
-			assertEquals(1, orderCount(), "round $round: $responses")
-			assertEquals(listOf(202), responses.map { it.status }.filter { it == 202 }, "round $round: $responses")
-			val other = responses.single { it.status != 202 }
-			// Either the second request found the cart already empty (idempotent 200), or it passed the
-			// checks first and then waited on the cart lock (Django answers that case with 400).
-			when (other.status) {
-				200 -> outcomes += "idempotent"
-				400 -> {
-					assertEquals("이미 주문이 진행 중이거나 완료된 장바구니입니다.", other.body!![0].asString())
-					outcomes += "already-ordered"
-				}
-				else -> error("round $round: unexpected $other")
-			}
+			assertOneOrderBothAnswered(postTwiceAtOnce(), "round $round")
 		}
-		println("simultaneous second requests: $outcomes")
+	}
+
+	/**
+	 * The case the timing test above usually but not always reaches: both requests pass the cart checks
+	 * before either takes the cart lock. Holding the cart row lock from another connection until both
+	 * requests are waiting on it makes that order certain. The later one then finds the cart deactivated
+	 * by the first; Django answers it with 400, this port with the first order (200).
+	 */
+	@Test
+	fun `a request that waited on the cart lock behind the first order gets that order`() {
+		fillCartOfUser1()
+
+		val responses = dataSource.connection.use { holder ->
+			holder.autoCommit = false
+			holder.createStatement().use { it.execute("SELECT id FROM shopping_carts WHERE id = 1 FOR UPDATE") }
+
+			val pending = List(2) { CompletableFuture.supplyAsync { post("/api/orders/", SHIPPING) } }
+			data.awaitUntil(description = "both requests waiting on the cart lock") {
+				jdbc.queryForObject(
+					"SELECT count(*) FROM pg_stat_activity WHERE wait_event_type = 'Lock' AND query LIKE '%shopping_carts%'",
+					Int::class.java,
+				) == 2
+			}
+			holder.commit()
+			pending.map { it.get(30, TimeUnit.SECONDS) }
+		}
+
+		assertOneOrderBothAnswered(responses, "lock held")
 	}
 
 	@Test

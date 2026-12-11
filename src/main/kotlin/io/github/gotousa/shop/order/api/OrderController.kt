@@ -45,7 +45,8 @@ class OrderController(
 	 *
 	 * Same order of checks as Django: email verification (403), field checks, the cart, then the
 	 * order transaction. An empty cart usually means the order was already placed (a resent request),
-	 * so the most recent order in progress is returned with 200 instead of an error.
+	 * so the most recent order in progress is returned with 200 instead of an error. A request that
+	 * arrives at the same moment as the first one gets the same answer (Django: 400).
 	 */
 	@PostMapping("/")
 	fun create(@AuthenticationPrincipal principal: ShopPrincipal, @RequestBody(required = false) body: JsonNode?): ResponseEntity<Any> {
@@ -69,6 +70,12 @@ class OrderController(
 
 			val order = try {
 				orderService.createOrderHybrid(principal.userId, cart.id!!, shipping)
+			} catch (e: CartAlreadyOrderedException) {
+				// Two requests for one cart at the same moment: both passed the checks above, and this one
+				// waited on the cart lock until the other had placed the order. Answer with that order, the
+				// same as a resent request. Django answers 400 here (README, "Django와 다르게 동작한 점").
+				existingOrder(principal.userId)?.let { return ResponseEntity.ok(it) }
+				throw ApiValidationException(listOf(e.message!!))
 			} catch (e: OrderException) {
 				// Django's serializer turns every service error into a ValidationError with a bare list detail.
 				throw ApiValidationException(listOf(e.message!!))
@@ -84,8 +91,7 @@ class OrderController(
 				),
 			)
 		} catch (e: ApiValidationException) {
-			// Django checks the error text, so only the empty-cart message leads to the idempotent answer.
-			// "이미 주문이 진행 중" (two requests for one cart at the same moment) stays a 400, as in Django.
+			// A resent request finds the cart already deactivated, which the checks report as an empty cart.
 			if (EMPTY_CART_MESSAGE in e.detail.toString()) {
 				existingOrder(principal.userId)?.let { return ResponseEntity.ok(it) }
 			}
