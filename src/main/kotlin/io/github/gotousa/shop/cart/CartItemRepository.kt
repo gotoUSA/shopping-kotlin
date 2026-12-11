@@ -18,6 +18,9 @@ interface CartRepository : JpaRepository<Cart, Long> {
 	@Lock(LockModeType.PESSIMISTIC_WRITE)
 	@Query("select c from Cart c where c.userId = :userId and c.isActive = true and c.id <> :excludeCartId order by c.id")
 	fun findOtherActiveCartsForUpdate(userId: Long, excludeCartId: Long): List<Cart>
+
+	/** Django: `Cart.objects.filter(user=user, is_active=True).first()`, which orders by primary key. */
+	fun findFirstByUserIdAndIsActiveTrueOrderByIdAsc(userId: Long): Cart?
 }
 
 interface CartItemRepository : JpaRepository<CartItem, Long> {
@@ -40,6 +43,17 @@ interface CartItemRepository : JpaRepository<CartItem, Long> {
 	fun findLockOrder(cartId: Long): List<CartItem>
 
 	fun existsByCart_Id(cartId: Long): Boolean
+
+	/** Items with their products in Django's default `cart.items` order (`Meta.ordering = ["-added_at"]`). */
+	@Query(
+		"""
+		select ci from CartItem ci
+		join fetch ci.product
+		where ci.cart.id = :cartId
+		order by ci.addedAt desc
+		""",
+	)
+	fun findNewestFirst(cartId: Long): List<CartItem>
 
 	/** Django `Cart.get_total_amount`: SUM(price * quantity) computed by the database, 0 when empty. */
 	@Query(

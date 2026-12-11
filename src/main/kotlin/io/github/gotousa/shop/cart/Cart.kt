@@ -10,6 +10,7 @@ import jakarta.persistence.Id
 import jakarta.persistence.JoinColumn
 import jakarta.persistence.ManyToOne
 import jakarta.persistence.Table
+import java.math.BigDecimal
 import java.time.OffsetDateTime
 
 /** Django's `shopping_carts`. A user has at most one active cart (partial unique index). */
@@ -49,6 +50,10 @@ class CartItem(
 
 	@Column(name = "added_at", nullable = false)
 	var addedAt: OffsetDateTime,
+
+	/** Product price when the item was added; null for items added before the column existed. */
+	@Column(name = "price_at_add", precision = 10, scale = 0)
+	var priceAtAdd: BigDecimal? = null,
 ) {
 	@Id
 	@GeneratedValue(strategy = GenerationType.IDENTITY)

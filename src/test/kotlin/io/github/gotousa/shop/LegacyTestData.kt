@@ -35,17 +35,23 @@ class LegacyTestData(private val jdbc: JdbcTemplate) {
 		)
 	}
 
-	fun user(id: Long, membershipLevel: String = "bronze") {
+	fun user(
+		id: Long,
+		membershipLevel: String = "bronze",
+		isStaff: Boolean = false,
+		isActive: Boolean = true,
+		emailVerified: Boolean = true,
+	) {
 		jdbc.update(
 			"""
 			INSERT INTO shopping_users (id, password, is_superuser, username, first_name, last_name, email,
 			    is_staff, is_active, date_joined, phone_number, postal_code, address, address_detail,
 			    is_email_verified, is_phone_verified, agree_marketing_email, agree_marketing_sms,
 			    membership_level, points, is_withdrawn, is_seller)
-			VALUES (?, '!', false, ?, '', '', ?, false, true, now(), '', '', '', '',
-			    true, false, false, false, ?, 0, false, false)
+			VALUES (?, '!', false, ?, '', '', ?, ?, ?, now(), '', '', '', '',
+			    ?, false, false, false, ?, 0, false, false)
 			""".trimIndent(),
-			id, "buyer$id", "buyer$id@example.com", membershipLevel,
+			id, "buyer$id", "buyer$id@example.com", isStaff, isActive, emailVerified, membershipLevel,
 		)
 	}
 
